@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Beadify - 拼豆设计稿生成器</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; background: #f5f5f5; color: #333; }
+  .container { max-width: 900px; margin: 0 auto; padding: 20px; }
+  h1 { text-align: center; margin: 20px 0; font-size: 28px; }
+  .card { background: white; border-radius: 12px; padding: 24px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+  .upload-area { border: 2px dashed #ccc; border-radius: 8px; padding: 40px; text-align: center; cursor: pointer; transition: border-color 0.2s; }
+  .upload-area:hover { border-color: #666; }
+  .upload-area.has-image { border-style: solid; border-color: #4CAF50; }
+  .upload-area img { max-width: 100%; max-height: 300px; margin-top: 10px; border-radius: 4px; }
+  .form-row { display: flex; gap: 16px; align-items: center; margin: 16px 0; flex-wrap: wrap; }
+  .form-group { display: flex; flex-direction: column; gap: 4px; }
+  .form-group label { font-size: 14px; color: #666; }
+  .form-group select, .form-group input { padding: 8px 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+  .form-group input[type="number"] { width: 80px; }
+  .btn { padding: 12px 32px; background: #4CAF50; color: white; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; transition: background 0.2s; }
+  .btn:hover { background: #43A047; }
+  .btn:disabled { background: #ccc; cursor: not-allowed; }
+  .result { text-align: center; }
+  .result img { max-width: 100%; border: 1px solid #ddd; border-radius: 4px; }
+  .result .actions { margin-top: 12px; }
+  .btn-download { padding: 10px 24px; background: #2196F3; color: white; border: none; border-radius: 6px; font-size: 14px; cursor: pointer; text-decoration: none; }
+  .btn-download:hover { background: #1E88E5; }
+  .loading { display: none; text-align: center; padding: 20px; }
+  .loading.show { display: block; }
+  .spinner { width: 40px; height: 40px; border: 4px solid #ddd; border-top: 4px solid #4CAF50; border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 10px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Beadify 拼豆设计稿生成器</h1>
+
+  <div class="card">
+    <div class="upload-area" id="uploadArea" onclick="document.getElementById('fileInput').click()">
+      <p id="uploadText">点击或拖拽上传图片</p>
+      <input type="file" id="fileInput" accept="image/*" hidden>
+      <img id="preview" style="display:none">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="form-row">
+      <div class="form-group">
+        <label>预设尺寸</label>
+        <select id="presetSize">
+          <option value="29,29">单板 29×29</option>
+          <option value="58,29">双板横 58×29</option>
+          <option value="29,58">双板竖 29×58</option>
+          <option value="58,58">四板 58×58</option>
+          <option value="87,58">六板 87×58</option>
+          <option value="custom">自定义</option>
+        </select>
+      </div>
+      <div class="form-group" id="customSize" style="display:none">
+        <label>宽 × 高（格数）</label>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input type="number" id="customW" min="1" max="200" value="29">
+          <span>×</span>
+          <input type="number" id="customH" min="1" max="200" value="29">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>导出文件名</label>
+        <input type="text" id="fileName" placeholder="拼豆设计稿" value="" style="width:160px">
+      </div>
+      <div style="flex:1"></div>
+      <button class="btn" id="generateBtn" onclick="generate()" disabled>生成设计稿</button>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>最大颜色数（减少杂色）</label>
+        <select id="maxColors">
+          <option value="0">不限制</option>
+          <option value="8">8 色</option>
+          <option value="12">12 色</option>
+          <option value="16" selected>16 色</option>
+          <option value="20">20 色</option>
+          <option value="24">24 色</option>
+          <option value="32">32 色</option>
+          <option value="48">48 色</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>最小色块面积（去除孤立杂点）</label>
+        <select id="minCluster">
+          <option value="0">不处理</option>
+          <option value="2" selected>2 格</option>
+          <option value="3">3 格</option>
+          <option value="4">4 格</option>
+          <option value="5">5 格</option>
+          <option value="8">8 格</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>合并相似色（色差阈值）</label>
+        <select id="mergeSimilar">
+          <option value="0">不合并</option>
+          <option value="5">5 - 轻微合并</option>
+          <option value="10">10 - 适中合并</option>
+          <option value="15" selected>15 - 推荐</option>
+          <option value="20">20 - 较强合并</option>
+          <option value="30">30 - 强力合并</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="loading" id="loading">
+    <div class="spinner"></div>
+    <p>正在生成设计稿...</p>
+  </div>
+
+  <div class="card result" id="resultCard" style="display:none">
+    <img id="resultImg">
+    <div class="actions">
+      <a class="btn-download" id="downloadBtn" download="bead_pattern.png">下载 PNG</a>
+    </div>
+  </div>
+</div>
+
+<script>
+const fileInput = document.getElementById('fileInput');
+const preview = document.getElementById('preview');
+const uploadArea = document.getElementById('uploadArea');
+const uploadText = document.getElementById('uploadText');
+const presetSize = document.getElementById('presetSize');
+const customSize = document.getElementById('customSize');
+const generateBtn = document.getElementById('generateBtn');
+let selectedFile = null;
+
+fileInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  selectedFile = file;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    preview.src = ev.target.result;
+    preview.style.display = 'block';
+    uploadText.textContent = file.name;
+    uploadArea.classList.add('has-image');
+    generateBtn.disabled = false;
+  };
+  reader.readAsDataURL(file);
+});
+
+// Drag and drop
+uploadArea.addEventListener('dragover', (e) => { e.preventDefault(); uploadArea.style.borderColor = '#4CAF50'; });
+uploadArea.addEventListener('dragleave', () => { uploadArea.style.borderColor = uploadArea.classList.contains('has-image') ? '#4CAF50' : '#ccc'; });
+uploadArea.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) {
+    fileInput.files = e.dataTransfer.files;
+    fileInput.dispatchEvent(new Event('change'));
+  }
+});
+
+presetSize.addEventListener('change', () => {
+  customSize.style.display = presetSize.value === 'custom' ? 'flex' : 'none';
+});
+
+function getSize() {
+  if (presetSize.value === 'custom') {
+    return [parseInt(document.getElementById('customW').value), parseInt(document.getElementById('customH').value)];
+  }
+  const [w, h] = presetSize.value.split(',').map(Number);
+  return [w, h];
+}
+
+async function generate() {
+  if (!selectedFile) return;
+  const [w, h] = getSize();
+  if (!w || !h || w < 1 || h < 1) { alert('请输入有效尺寸'); return; }
+
+  const formData = new FormData();
+  formData.append('image', selectedFile);
+  formData.append('width', w);
+  formData.append('height', h);
+  formData.append('maxColors', document.getElementById('maxColors').value);
+  formData.append('minCluster', document.getElementById('minCluster').value);
+  formData.append('mergeSimilar', document.getElementById('mergeSimilar').value);
+
+  document.getElementById('loading').classList.add('show');
+  document.getElementById('resultCard').style.display = 'none';
+  generateBtn.disabled = true;
+
+  try {
+    const resp = await fetch('/api/generate', { method: 'POST', body: formData });
+    if (!resp.ok) { const text = await resp.text(); throw new Error(text); }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const name = document.getElementById('fileName').value.trim() || '拼豆设计稿';
+    document.getElementById('resultImg').src = url;
+    document.getElementById('downloadBtn').href = url;
+    document.getElementById('downloadBtn').download = name + '.png';
+    document.getElementById('resultCard').style.display = 'block';
+  } catch (err) {
+    alert('生成失败: ' + err.message);
+  } finally {
+    document.getElementById('loading').classList.remove('show');
+    generateBtn.disabled = false;
+  }
+}
+</script>
+</body>
+</html>
